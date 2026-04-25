@@ -104,9 +104,15 @@ export default function NewEvaluation() {
               <p className="text-sm font-medium mb-1">Drop images or PDFs here</p>
               <p className="text-xs text-muted-foreground mb-4">JPG, PNG, WEBP, PDF — up to 50 files</p>
               <label className="inline-block">
-                <input type="file" multiple accept="image/*,application/pdf" onChange={onPick} className="hidden" data-testid="file-input" />
+                <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={onPick} className="hidden" data-testid="file-input" />
                 <span className="cursor-pointer inline-flex items-center px-4 py-2 rounded-md border border-border bg-white text-sm font-medium hover:bg-muted">
                   Choose files
+                </span>
+              </label>
+              <label className="inline-block ml-2 md:hidden">
+                <input type="file" multiple accept="image/*" capture="environment" onChange={onPick} className="hidden" data-testid="camera-input" />
+                <span className="cursor-pointer inline-flex items-center px-4 py-2 rounded-md border border-border bg-white text-sm font-medium hover:bg-muted">
+                  Use camera
                 </span>
               </label>
             </div>

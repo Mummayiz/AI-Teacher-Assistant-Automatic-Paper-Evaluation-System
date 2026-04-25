@@ -2,13 +2,15 @@ import React from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
-  LayoutDashboard, FileText, Upload, Users, ScrollText, LogOut, GraduationCap, BookOpen,
+  LayoutDashboard, FileText, Upload, Users, ScrollText, LogOut, GraduationCap, BookOpen, Library,
 } from "lucide-react";
 import { Button } from "./ui/button";
+import NotificationBell from "./NotificationBell";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/schemas", label: "Schemas", icon: FileText, testid: "nav-schemas" },
+  { to: "/templates", label: "Templates", icon: Library, testid: "nav-templates" },
   { to: "/evaluations", label: "Evaluations", icon: Upload, testid: "nav-evaluations" },
   { to: "/students", label: "Students", icon: Users, testid: "nav-students" },
   { to: "/audit-logs", label: "Audit Logs", icon: ScrollText, testid: "nav-audit" },
@@ -77,7 +79,10 @@ export default function Layout({ children }) {
       </aside>
 
       <main className="flex-1 overflow-auto">
-        <div className="p-8 lg:p-12 max-w-[1400px]">{children}</div>
+        <div className="flex justify-end px-8 lg:px-12 pt-4 pb-0">
+          <NotificationBell />
+        </div>
+        <div className="p-8 lg:p-12 pt-4 max-w-[1400px]">{children}</div>
       </main>
     </div>
   );

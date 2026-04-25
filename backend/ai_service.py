@@ -30,20 +30,22 @@ def _save_temp(file_b64: str, mime: str) -> str:
     return path
 
 
-async def ocr_extract(file_b64: str, mime: str, num_questions: int) -> Dict[int, str]:
-    """OCR an answer sheet via Gemini Vision. Returns mapping of question_number -> answer text."""
+async def ocr_extract(file_b64: str, mime: str, num_questions: int) -> Dict[int, Dict[str, Any]]:
+    """OCR an answer sheet via Gemini Vision. Returns mapping {q_no: {text, confidence}}."""
     path = _save_temp(file_b64, mime)
     try:
         chat = _new_chat(
             "You are an expert OCR system for handwritten and typed student answer sheets. "
             "Extract every question number and its corresponding answer from the page. "
+            "Estimate handwriting recognition confidence per question (0.0-1.0). "
             "Return STRICT JSON only — no commentary, no markdown fences."
         )
         prompt = (
             f"This answer sheet contains responses to up to {num_questions} numbered questions.\n"
             "Extract each question's answer text. Be tolerant of handwriting variations, "
-            "spelling, and grammar. Preserve mathematical notation and steps as written.\n\n"
-            'Return JSON in this exact shape: {"answers": [{"q": 1, "text": "..."}, ...]}'
+            "spelling, and grammar. Preserve mathematical notation and steps as written.\n"
+            "Estimate confidence: 1.0 = perfectly clear, 0.5 = partially legible, 0.2 = mostly unreadable.\n\n"
+            'Return JSON in this exact shape: {"answers": [{"q": 1, "text": "...", "confidence": 0.9}, ...]}'
         )
         msg = UserMessage(
             text=prompt,
@@ -58,8 +60,8 @@ async def ocr_extract(file_b64: str, mime: str, num_questions: int) -> Dict[int,
             pass
 
 
-def _parse_answers(text: str) -> Dict[int, str]:
-    """Parse JSON answers from LLM response."""
+def _parse_answers(text: str) -> Dict[int, Dict[str, Any]]:
+    """Parse JSON answers (with confidence) from LLM response."""
     cleaned = re.sub(r"```(?:json)?", "", text).replace("```", "").strip()
     try:
         data = json.loads(cleaned)
@@ -67,13 +69,15 @@ def _parse_answers(text: str) -> Dict[int, str]:
         for item in data.get("answers", []):
             q = int(item.get("q", 0))
             if q > 0:
-                result[q] = str(item.get("text", "")).strip()
+                result[q] = {
+                    "text": str(item.get("text", "")).strip(),
+                    "confidence": float(item.get("confidence", 0.8)),
+                }
         return result
     except Exception:
-        # Fallback: try to extract Q#: text patterns
         result = {}
         for m in re.finditer(r"(?:Q|Question)\s*(\d+)[:.\)]\s*(.+?)(?=(?:Q|Question)\s*\d+[:.\)]|$)", text, re.IGNORECASE | re.DOTALL):
-            result[int(m.group(1))] = m.group(2).strip()
+            result[int(m.group(1))] = {"text": m.group(2).strip(), "confidence": 0.6}
         return result
 
 

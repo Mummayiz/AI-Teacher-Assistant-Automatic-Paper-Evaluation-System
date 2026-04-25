@@ -14,6 +14,8 @@ import NewEvaluation from "./pages/NewEvaluation";
 import EvaluationDetail from "./pages/EvaluationDetail";
 import Students from "./pages/Students";
 import AuditLogs from "./pages/AuditLogs";
+import Templates from "./pages/Templates";
+import PublicResult from "./pages/PublicResult";
 
 function App() {
   return (
@@ -33,6 +35,8 @@ function App() {
           <Route path="/evaluations/:id" element={<ProtectedRoute><EvaluationDetail /></ProtectedRoute>} />
           <Route path="/students" element={<ProtectedRoute><Students /></ProtectedRoute>} />
           <Route path="/audit-logs" element={<ProtectedRoute><AuditLogs /></ProtectedRoute>} />
+          <Route path="/templates" element={<ProtectedRoute><Templates /></ProtectedRoute>} />
+          <Route path="/r/:token" element={<PublicResult />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

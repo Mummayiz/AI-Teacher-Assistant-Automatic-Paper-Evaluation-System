@@ -1,16 +1,18 @@
 """AI Teacher Assistant - main FastAPI server."""
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, UploadFile, File, Form
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import io
+import re
 import csv
 import base64
 import uuid
 import asyncio
 import logging
+import secrets
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
@@ -26,6 +28,10 @@ from auth import (
 from ai_service import (
     ocr_extract, evaluate_answer, jaccard_similarity, grade_from_pct,
 )
+from exports import build_excel, build_pdf_report, build_google_classroom_csv
+
+ALLOWED_MIMES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+MAX_UPLOAD_MB = 15
 
 mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
@@ -66,6 +72,7 @@ class SchemaCreate(BaseModel):
     grading_mode: str = "moderate"  # strict | moderate | lenient
     custom_rules: str = ""
     is_template: bool = False
+    is_public: bool = False
 
 class SchemaUpdate(SchemaCreate):
     pass
@@ -89,6 +96,20 @@ async def audit(user_id: str, action: str, target: str = "", meta: dict = None):
         "meta": meta or {},
         "ts": datetime.now(timezone.utc).isoformat(),
     })
+
+
+async def _notify(user_id: str, kind: str, message: str, target: str = ""):
+    await db.notifications.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user_id,
+        "kind": kind,
+        "message": message,
+        "target": target,
+        "read": False,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    })
+
+
 
 def clean_doc(d: dict) -> dict:
     if d and "_id" in d:
@@ -144,6 +165,7 @@ async def create_schema(req: SchemaCreate, user: dict = Depends(get_current_user
         "grading_mode": req.grading_mode,
         "custom_rules": req.custom_rules,
         "is_template": req.is_template,
+        "is_public": req.is_public,
         "total_marks": sum(q.max_marks for q in req.questions),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -174,6 +196,7 @@ async def update_schema(sid: str, req: SchemaUpdate, user: dict = Depends(get_cu
             "grading_mode": req.grading_mode,
             "custom_rules": req.custom_rules,
             "is_template": req.is_template,
+            "is_public": req.is_public,
             "total_marks": sum(q.max_marks for q in req.questions),
         }}
     )
@@ -244,9 +267,13 @@ async def _process_sheet(eval_id: str, owner_id: str, schema: dict, student_name
         per_q = []
         total = 0.0
         max_total = 0.0
+        confidences = []
         for q in questions:
             q_no = q["q_no"]
-            student_ans = ocr_map.get(q_no, "")
+            ocr_item = ocr_map.get(q_no, {"text": "", "confidence": 0.0})
+            student_ans = ocr_item["text"]
+            confidence = ocr_item.get("confidence", 0.0)
+            confidences.append(confidence)
             ev = await evaluate_answer(
                 question=q["question"],
                 expected_answer=q["expected_answer"],
@@ -261,6 +288,7 @@ async def _process_sheet(eval_id: str, owner_id: str, schema: dict, student_name
                 "q_no": q_no,
                 "question": q["question"],
                 "student_answer": student_ans,
+                "ocr_confidence": round(confidence, 2),
                 "max_marks": q["max_marks"],
                 "awarded": ev["awarded"],
                 "semantic_score": ev["semantic_score"],
@@ -274,6 +302,7 @@ async def _process_sheet(eval_id: str, owner_id: str, schema: dict, student_name
             max_total += q["max_marks"]
 
         pct = (total / max_total * 100) if max_total > 0 else 0
+        avg_conf = (sum(confidences) / len(confidences)) if confidences else 0.0
         result_id = str(uuid.uuid4())
         await db.results.insert_one({
             "id": result_id,
@@ -287,7 +316,9 @@ async def _process_sheet(eval_id: str, owner_id: str, schema: dict, student_name
             "total_max": max_total,
             "percentage": round(pct, 2),
             "grade": grade_from_pct(pct),
+            "ocr_confidence_avg": round(avg_conf, 2),
             "plagiarism": [],
+            "share_token": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
 
@@ -317,51 +348,56 @@ async def upload_sheets(
     names = [n.strip() for n in student_names.split(",")] if student_names else []
     schema = ev["schema_snapshot"]
 
-    # Read all files
+    # Validate + read all files
     sheets = []
     for i, f in enumerate(files):
+        mime = (f.content_type or "image/jpeg").lower()
+        if mime not in ALLOWED_MIMES:
+            raise HTTPException(400, f"Unsupported file type: {mime}. Allowed: jpeg, png, webp, pdf.")
         content = await f.read()
+        if len(content) > MAX_UPLOAD_MB * 1024 * 1024:
+            raise HTTPException(413, f"File '{f.filename}' exceeds {MAX_UPLOAD_MB}MB limit")
         b64 = base64.b64encode(content).decode("utf-8")
-        mime = f.content_type or "image/jpeg"
         sname = names[i] if i < len(names) and names[i] else f.filename or f"Student {i+1}"
         sheets.append((sname, b64, mime))
 
-    # Mark processing
     await db.evaluations.update_one(
         {"id": eid},
         {"$set": {"status": "processing"}, "$inc": {"progress.total": len(sheets)}}
     )
 
-    # Spawn background tasks (no await all to keep request fast)
     async def runner():
         await asyncio.gather(*[
             _process_sheet(eid, user["id"], schema, sn, b, m) for sn, b, m in sheets
         ])
-        # Run plagiarism after all done
-        await _detect_plagiarism(eid)
+        await _detect_plagiarism(eid, user["id"], ev.get("title", "Evaluation"))
         await db.evaluations.update_one({"id": eid}, {"$set": {"status": "completed"}})
+        await _notify(user["id"], "evaluation_completed", f"'{ev.get('title', 'Evaluation')}' completed.", eid)
 
     asyncio.create_task(runner())
     await audit(user["id"], "sheets_uploaded", eid, {"count": len(sheets)})
     return {"ok": True, "queued": len(sheets)}
 
 
-async def _detect_plagiarism(eval_id: str):
+async def _detect_plagiarism(eval_id: str, owner_id: str, eval_title: str):
     """Detect duplicate / similar answers across results."""
     results = await db.results.find({"evaluation_id": eval_id}, {"_id": 0}).to_list(2000)
+    flagged_count = 0
     for i, a in enumerate(results):
         flagged = []
         for j, b in enumerate(results):
             if i == j:
                 continue
-            # Concatenate all answers
             ta = " ".join(p.get("student_answer", "") for p in a["per_question"])
             tb = " ".join(p.get("student_answer", "") for p in b["per_question"])
             sim = jaccard_similarity(ta, tb)
             if sim >= 0.6:
                 flagged.append({"student": b["student_name"], "similarity": round(sim, 2)})
         if flagged:
+            flagged_count += 1
             await db.results.update_one({"id": a["id"]}, {"$set": {"plagiarism": flagged}})
+    if flagged_count:
+        await _notify(owner_id, "plagiarism_detected", f"{flagged_count} similar answer sheet(s) flagged in '{eval_title}'.", eval_id)
 
 
 @api.get("/results/{rid}")
@@ -503,7 +539,7 @@ async def eval_analytics(eid: str, user: dict = Depends(get_current_user)):
 async def student_history(q: str = "", user: dict = Depends(get_current_user)):
     query = {"owner_id": user["id"]}
     if q:
-        query["student_name"] = {"$regex": q, "$options": "i"}
+        query["student_name"] = {"$regex": re.escape(q), "$options": "i"}
     docs = await db.results.find(query, {"_id": 0, "file_b64": 0, "per_question": 0}).sort("created_at", -1).limit(200).to_list(200)
     return docs
 
@@ -538,6 +574,133 @@ async def export_csv(eid: str, user: dict = Depends(get_current_user)):
         iter([buf.getvalue()]),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{ev["title"]}_results.csv"'},
+    )
+
+
+# ============================== TEMPLATES (PUBLIC SCHEMAS) ==============================
+@api.get("/templates")
+async def list_templates(user: dict = Depends(get_current_user)):
+    docs = await db.schemas.find({"is_public": True}, {"_id": 0}).sort("created_at", -1).limit(200).to_list(200)
+    # Attach owner display
+    owner_ids = list({d["owner_id"] for d in docs})
+    if owner_ids:
+        owners = await db.users.find({"id": {"$in": owner_ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(500)
+        owner_map = {o["id"]: o["name"] for o in owners}
+        for d in docs:
+            d["owner_name"] = owner_map.get(d["owner_id"], "Unknown")
+            d["is_mine"] = d["owner_id"] == user["id"]
+    return docs
+
+
+@api.post("/templates/{sid}/clone")
+async def clone_template(sid: str, user: dict = Depends(get_current_user)):
+    src = await db.schemas.find_one({"id": sid, "is_public": True}, {"_id": 0})
+    if not src:
+        raise HTTPException(404, "Template not found or not public")
+    new_id = str(uuid.uuid4())
+    src["id"] = new_id
+    src["owner_id"] = user["id"]
+    src["is_public"] = False
+    src["cloned_from"] = sid
+    src["created_at"] = datetime.now(timezone.utc).isoformat()
+    await db.schemas.insert_one(src)
+    await audit(user["id"], "template_cloned", new_id, {"source": sid})
+    return clean_doc(src)
+
+
+# ============================== SHARE / PUBLIC RESULT ==============================
+@api.post("/results/{rid}/share")
+async def create_share(rid: str, user: dict = Depends(get_current_user)):
+    r = await db.results.find_one({"id": rid, "owner_id": user["id"]}, {"_id": 0})
+    if not r:
+        raise HTTPException(404, "Result not found")
+    token = r.get("share_token") or secrets.token_urlsafe(16)
+    await db.results.update_one({"id": rid}, {"$set": {"share_token": token}})
+    await audit(user["id"], "result_shared", rid)
+    return {"share_token": token}
+
+
+@api.delete("/results/{rid}/share")
+async def revoke_share(rid: str, user: dict = Depends(get_current_user)):
+    await db.results.update_one({"id": rid, "owner_id": user["id"]}, {"$set": {"share_token": None}})
+    await audit(user["id"], "result_share_revoked", rid)
+    return {"ok": True}
+
+
+@api.get("/public/results/{token}")
+async def public_result(token: str):
+    r = await db.results.find_one({"share_token": token}, {"_id": 0, "owner_id": 0})
+    if not r:
+        raise HTTPException(404, "Shared result not found or revoked")
+    ev = await db.evaluations.find_one({"id": r["evaluation_id"]}, {"_id": 0, "owner_id": 0})
+    return {"result": r, "evaluation_title": ev.get("title") if ev else "", "subject": ev.get("schema_snapshot", {}).get("subject", "") if ev else "", "exam_name": ev.get("schema_snapshot", {}).get("exam_name", "") if ev else ""}
+
+
+# ============================== NOTIFICATIONS ==============================
+@api.get("/notifications")
+async def list_notifications(user: dict = Depends(get_current_user)):
+    docs = await db.notifications.find({"user_id": user["id"]}, {"_id": 0}).sort("ts", -1).limit(50).to_list(50)
+    return docs
+
+
+@api.get("/notifications/unread-count")
+async def unread_count(user: dict = Depends(get_current_user)):
+    n = await db.notifications.count_documents({"user_id": user["id"], "read": False})
+    return {"count": n}
+
+
+@api.post("/notifications/{nid}/read")
+async def mark_read(nid: str, user: dict = Depends(get_current_user)):
+    await db.notifications.update_one({"id": nid, "user_id": user["id"]}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+@api.post("/notifications/read-all")
+async def mark_all_read(user: dict = Depends(get_current_user)):
+    await db.notifications.update_many({"user_id": user["id"], "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+# ============================== ADDITIONAL EXPORTS ==============================
+@api.get("/exports/excel/{eid}")
+async def export_excel(eid: str, user: dict = Depends(get_current_user)):
+    ev = await db.evaluations.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not ev:
+        raise HTTPException(404, "Evaluation not found")
+    results = await db.results.find({"evaluation_id": eid}, {"_id": 0, "file_b64": 0}).to_list(2000)
+    data = build_excel(ev, results)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{ev["title"]}_results.xlsx"'},
+    )
+
+
+@api.get("/exports/pdf/{rid}")
+async def export_pdf(rid: str, user: dict = Depends(get_current_user)):
+    r = await db.results.find_one({"id": rid, "owner_id": user["id"]}, {"_id": 0})
+    if not r:
+        raise HTTPException(404, "Result not found")
+    ev = await db.evaluations.find_one({"id": r["evaluation_id"]}, {"_id": 0})
+    data = build_pdf_report(r, ev or {})
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{r["student_name"]}_report.pdf"'},
+    )
+
+
+@api.get("/exports/google-classroom/{eid}")
+async def export_gc(eid: str, user: dict = Depends(get_current_user)):
+    ev = await db.evaluations.find_one({"id": eid, "owner_id": user["id"]}, {"_id": 0})
+    if not ev:
+        raise HTTPException(404, "Evaluation not found")
+    results = await db.results.find({"evaluation_id": eid}, {"_id": 0, "file_b64": 0}).to_list(2000)
+    csv_text = build_google_classroom_csv(ev, results)
+    return Response(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{ev["title"]}_google_classroom.csv"'},
     )
 
 

@@ -11,8 +11,11 @@ import {
   BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, Cell, CartesianGrid,
 } from "recharts";
 import {
-  Download, Edit2, Save, X, AlertTriangle, CheckCircle2, RefreshCw, Trophy, Award,
+  Download, Edit2, Save, X, AlertTriangle, CheckCircle2, RefreshCw, Trophy, Award, Share2, FileSpreadsheet, FileText, Copy, Link as LinkIcon, GraduationCap as GcIcon,
 } from "lucide-react";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 export default function EvaluationDetail() {
@@ -42,15 +45,15 @@ export default function EvaluationDetail() {
   const results = data.results || [];
   const progress = ev.progress?.total ? Math.round((ev.progress.done / ev.progress.total) * 100) : 0;
 
-  const exportCsv = () => {
+  const exportFile = (kind, ext = "csv") => {
     const token = localStorage.getItem("token");
-    const url = `${API}/exports/csv/${id}`;
+    const url = `${API}/exports/${kind}/${id}`;
     fetch(url, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => r.blob())
       .then((b) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(b);
-        a.download = `${ev.title}_results.csv`;
+        a.download = `${ev.title}_results.${ext}`;
         a.click();
       });
   };
@@ -64,7 +67,16 @@ export default function EvaluationDetail() {
         actions={
           <>
             <Button variant="outline" onClick={load} className="gap-2" data-testid="refresh-eval"><RefreshCw className="w-4 h-4" /> Refresh</Button>
-            <Button onClick={exportCsv} className="gap-2" data-testid="export-csv"><Download className="w-4 h-4" /> Export CSV</Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="gap-2" data-testid="export-menu-btn"><Download className="w-4 h-4" /> Export</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => exportFile("csv", "csv")} data-testid="export-csv"><Download className="w-3.5 h-3.5 mr-2" /> CSV</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportFile("excel", "xlsx")} data-testid="export-excel"><FileSpreadsheet className="w-3.5 h-3.5 mr-2" /> Excel (.xlsx)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportFile("google-classroom", "csv")} data-testid="export-gc"><GcIcon className="w-3.5 h-3.5 mr-2" /> Google Classroom CSV</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
@@ -212,9 +224,13 @@ const Th = ({ children, className = "" }) => (
 function ResultDetail({ rid, onClose }) {
   const [r, setR] = useState(null);
   const [edit, setEdit] = useState({});
+  const [shareToken, setShareToken] = useState(null);
 
   useEffect(() => {
-    client.get(`/results/${rid}`).then((res) => setR(res.data));
+    client.get(`/results/${rid}`).then((res) => {
+      setR(res.data);
+      setShareToken(res.data.share_token || null);
+    });
   }, [rid]);
 
   const startEdit = (q) => setEdit({ q_no: q.q_no, awarded: q.awarded, feedback: q.feedback });
@@ -227,6 +243,34 @@ function ResultDetail({ rid, onClose }) {
     setEdit({});
   };
 
+  const generateShare = async () => {
+    const { data } = await client.post(`/results/${rid}/share`);
+    setShareToken(data.share_token);
+    toast.success("Share link ready");
+  };
+  const revokeShare = async () => {
+    await client.delete(`/results/${rid}/share`);
+    setShareToken(null);
+    toast.success("Share link revoked");
+  };
+  const copyShare = async () => {
+    const url = `${window.location.origin}/r/${shareToken}`;
+    await navigator.clipboard.writeText(url);
+    toast.success("Link copied to clipboard");
+  };
+
+  const downloadPdf = () => {
+    const token = localStorage.getItem("token");
+    fetch(`${API}/exports/pdf/${rid}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => res.blob())
+      .then((b) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(b);
+        a.download = `${r.student_name}_report.pdf`;
+        a.click();
+      });
+  };
+
   if (!r) return null;
 
   return (
@@ -237,7 +281,20 @@ function ResultDetail({ rid, onClose }) {
             <div className="text-xs tracking-[0.2em] uppercase font-semibold text-muted-foreground">Result</div>
             <h2 className="font-heading text-2xl font-bold">{r.student_name}</h2>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="outline" onClick={downloadPdf} className="gap-1.5" data-testid="download-pdf-btn">
+              <FileText className="w-3.5 h-3.5" /> PDF
+            </Button>
+            {shareToken ? (
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-md" data-testid="share-active">
+                <LinkIcon className="w-3.5 h-3.5 text-emerald-700" />
+                <span className="text-xs text-emerald-900 font-mono">/r/{shareToken.slice(0, 8)}…</span>
+                <Button size="sm" variant="ghost" onClick={copyShare} className="h-6 px-2" data-testid="copy-share"><Copy className="w-3 h-3" /></Button>
+                <Button size="sm" variant="ghost" onClick={revokeShare} className="h-6 px-2 text-destructive" data-testid="revoke-share"><X className="w-3 h-3" /></Button>
+              </div>
+            ) : (
+              <Button size="sm" onClick={generateShare} className="gap-1.5" data-testid="share-btn"><Share2 className="w-3.5 h-3.5" /> Share</Button>
+            )}
             <div className="text-right">
               <div className="text-xs tracking-[0.2em] uppercase text-muted-foreground">Total</div>
               <div className="font-heading text-2xl font-bold">{r.total_awarded}/{r.total_max} <span className="text-primary">({r.percentage}%)</span></div>

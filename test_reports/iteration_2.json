@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 2 backend testing complete: all 33 new tests + 27 existing v1 tests pass (60/60). Validated exports (xlsx/pdf/google-classroom), public share + revoke, templates marketplace + clone, notifications (auto-created on eval completion), MIME + size validation, regex-escape student search, OCR confidence per question + average. Existing flows (register -> schema -> eval -> upload -> process -> analytics) still working end-to-end.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_api_v2.py",
+    "/app/backend/tests/test_api.py",
+    "/app/test_reports/pytest/iteration_2_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is 729 lines; consider splitting routers (templates, notifications, exports, share) into separate modules for maintainability (>700 LOC threshold).",
+    "POST /api/results/{rid}/share is idempotent (reuses existing token) - good. But there is no per-share expiry/TTL or rate-limit; consider adding optional `expires_at` for production.",
+    "DELETE /api/results/{rid}/share returns {ok: true} even when the rid does not belong to the user (uses update_one with owner_id filter, no matched check). Not a security issue but inconsistent with other endpoints that 404 on cross-tenant.",
+    "GET /api/public/results/{token}: no rate-limit. A bot could brute-force 16-char tokens; consider adding basic rate-limiting in production.",
+    "Upload size check happens AFTER `await f.read()` of the entire file into memory. For very large uploads this still consumes memory before rejection. Consider using f.size or streaming chunked validation.",
+    "_process_sheet swallows exceptions and only increments progress.done -- callers cannot distinguish failed sheets from successful ones via API; errors are pushed to evaluations.errors but not surfaced in GET /evaluations/{eid} response shape clearly.",
+    "MAX_UPLOAD_MB and ALLOWED_MIMES are module constants; consider env-driven for ops flexibility.",
+    "Notification creation runs inside the upload runner task; if `_notify` raises, evaluation status is still set to 'completed' first, so notification could be silently lost. Wrap in try/except + log."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_api_v2.py (created)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "n/a (skipped per request)"},
+  "test_credentials": "Tests use ephemeral TEST_primary_<uuid>@test.com / Test1234! created via /api/auth/register; seeded teacher@test.com / test1234 not required.",
+  "seed_data_creation": "Each test class creates ephemeral schemas/evaluations/results prefixed with TEST_; not cleaned up (relies on owner_id isolation per the existing project convention).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test suite split into: test_api.py (v1, 27 tests) and test_api_v2.py (v2, 33 tests). Both run together with `pytest /app/backend/tests -v`. The eval_with_result module-scoped fixture in test_api_v2.py creates a schema+eval+upload and waits up to 180s for AI processing; if the LLM is slow it pytest.skip()s dependent tests rather than failing -- if you see skips, retry. Public share token endpoint is GET /api/public/results/{token} (only unauthenticated route).",
+  "rca of the issue": "No issues found. All iteration-2 features validated against the contracts in the review request (Excel ZIP magic bytes, PDF %PDF magic bytes, exact Google Classroom CSV headers, share token round-trip, template visibility + clone privacy, notifications auto-created via _notify after evaluation runner completes, MIME->400, size->413, regex-escaped student search, ocr_confidence per question + ocr_confidence_avg in result document, public/results/{token} is the only auth-free endpoint)."
+}

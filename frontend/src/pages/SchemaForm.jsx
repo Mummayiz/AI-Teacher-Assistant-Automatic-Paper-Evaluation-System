@@ -29,6 +29,7 @@ export default function SchemaForm() {
     grading_mode: "moderate",
     custom_rules: "",
     is_template: false,
+    is_public: false,
     questions: [blankQ(1)],
   });
 
@@ -125,6 +126,19 @@ export default function SchemaForm() {
               <Label htmlFor="rules" className="text-xs tracking-widest uppercase font-semibold">Custom rules (optional)</Label>
               <Textarea id="rules" value={form.custom_rules} onChange={(e) => update("custom_rules", e.target.value)} placeholder="e.g. Penalize 0.5 for missing units. Award full marks if final answer is correct." rows={3} className="mt-1.5" data-testid="schema-rules" />
             </div>
+            <label className="flex items-center gap-3 pt-2 cursor-pointer" data-testid="schema-public-toggle-wrap">
+              <input
+                type="checkbox"
+                checked={form.is_public}
+                onChange={(e) => update("is_public", e.target.checked)}
+                className="w-4 h-4 rounded border-border accent-primary"
+                data-testid="schema-public-toggle"
+              />
+              <div>
+                <div className="text-sm font-semibold">Share as public template</div>
+                <div className="text-xs text-muted-foreground">Other teachers can clone this schema from the Templates marketplace.</div>
+              </div>
+            </label>
           </CardContent>
         </Card>
 
