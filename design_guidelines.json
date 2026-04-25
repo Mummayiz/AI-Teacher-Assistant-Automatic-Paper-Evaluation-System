@@ -1,0 +1,85 @@
+{
+  "theme": "light",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "colors": {
+    "background": "#FCFCFC",
+    "foreground": "#111111",
+    "primary": "#4F46E5",
+    "primary_hover": "#4338CA",
+    "primary_foreground": "#FFFFFF",
+    "secondary": "#F3F4F6",
+    "secondary_foreground": "#111111",
+    "accent": "#4F46E5",
+    "accent_foreground": "#FFFFFF",
+    "success": "#10B981",
+    "error": "#EF4444",
+    "warning": "#F59E0B",
+    "border": "#E5E5E5",
+    "card": "#FFFFFF",
+    "card_foreground": "#111111",
+    "muted": "#F9FAFB",
+    "muted_foreground": "#6B7280",
+    "ring": "#4F46E5"
+  },
+  "fonts": {
+    "heading": "Cabinet Grotesk",
+    "body": "IBM Plex Sans",
+    "mono": "IBM Plex Mono",
+    "css_import": "@import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,500,700,400,300&display=swap'); @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');"
+  },
+  "typography_rules": {
+    "h1": "font-heading text-4xl sm:text-5xl lg:text-6xl tracking-tight font-bold",
+    "h2": "font-heading text-2xl sm:text-3xl lg:text-4xl tracking-tight font-semibold",
+    "h3": "font-heading text-xl sm:text-2xl tracking-tight font-medium",
+    "body": "font-body text-base leading-relaxed",
+    "mono": "font-mono text-sm tracking-tight",
+    "labels": "font-body text-xs tracking-[0.2em] uppercase font-semibold text-muted-foreground"
+  },
+  "spacing_and_layout": {
+    "container_padding": "p-6 md:p-8 lg:p-12",
+    "gap_dense": "gap-4",
+    "gap_loose": "gap-8 md:gap-12 lg:gap-16",
+    "radius": "rounded-md",
+    "dashboard_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4",
+    "marketing_grid": "grid-cols-1 md:grid-cols-8 lg:grid-cols-12"
+  },
+  "surfaces": {
+    "card": "bg-white border border-border rounded-md shadow-sm",
+    "glass": "bg-white/70 backdrop-blur-xl border border-white/40 shadow-sm",
+    "data_table": "w-full text-sm text-left border-collapse border-b border-border text-foreground"
+  },
+  "components_strategy": {
+    "tables": "Use Shadcn Table. Implement Sortable Columns, Sticky Headers, Zebra Striping (via hover/alternate rows). Right-align numbers.",
+    "charts": "Use Recharts. Avoid 3D/dual-axis. Use pure colors (Emerald/Red) for correct/incorrect score metrics. Use thick lines (strokeWidth={2}).",
+    "buttons": "Shadcn Button. Hover state must explicitly change background and text color (e.g., hover:bg-primary-hover hover:text-white).",
+    "forms": "Use Shadcn Form, Input, Select, Checkbox. Never use native inputs. Form labels must be bold."
+  },
+  "motion_and_interactions": {
+    "hover": "transition-all duration-200 ease-in-out",
+    "active": "active:scale-[0.98]",
+    "table_row_hover": "hover:bg-muted/50 transition-colors"
+  },
+  "media": {
+    "hero_image": "https://images.pexels.com/photos/8363162/pexels-photo-8363162.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+    "marketing_background": "https://images.unsplash.com/photo-1560785496-321917f24016?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODR8MHwxfHNlYXJjaHwyfHx0ZWFjaGVyJTIwZ3JhZGluZyUyMHBhcGVyc3xlbnwwfHx8fDE3NzcxMzI4Nzl8MA&ixlib=rb-4.1.0&q=85",
+    "dashboard_empty_state": "https://images.unsplash.com/photo-1509062522246-3755977927d7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHxzdHVkZW50cyUyMGNsYXNzcm9vbXxlbnwwfHx8fDE3NzcxMzI4Nzl8MA&ixlib=rb-4.1.0&q=85",
+    "grading_feature": "https://images.pexels.com/photos/6684372/pexels-photo-6684372.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+  },
+  "iconography": {
+    "library": "lucide-react",
+    "style": "stroke-[1.5], consistent sizing (w-4 h-4 for inline, w-5 h-5 for nav, w-8 h-8 for empty states)"
+  },
+  "accessibility": {
+    "contrast": "Ensure text meets APCA standards. Provide high contrast focus rings (focus:ring-2 focus:ring-primary focus:ring-offset-2).",
+    "testing": "All interactive and key informational elements MUST include data-testid attribute in kebab-case."
+  },
+  "instructions_to_main_agent": [
+    "Configure Tailwind with the exact colors provided in this JSON.",
+    "Add font imports to index.css and configure Tailwind theme to use 'Cabinet Grotesk' for headings, 'IBM Plex Sans' for body, and 'IBM Plex Mono' for monospace code/OCR extracts.",
+    "Apply Archetype 4 (Swiss & High-Contrast) principles: minimal color usage, stark white backgrounds, and deep charcoal text.",
+    "Dashboard should be extremely data-dense but highly readable. Use 1px borders for grid structures (Grid Borders style).",
+    "Implement Shadcn components heavily for the SaaS side, custom pure HTML/Tailwind for the landing page.",
+    "Add 'data-testid' to all buttons, inputs, tables, and forms.",
+    "For the teacher grading dashboard, clearly separate the uploaded original paper (image viewer) and the AI extracted data/evaluation panel side-by-side using the Control Room grid pattern."
+  ]
+}
